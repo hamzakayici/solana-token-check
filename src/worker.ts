@@ -4,6 +4,7 @@ import { webhookCallback, type Bot } from "grammy";
 import { applyEnv, config } from "./config.js";
 import { LangPrefs, createBot, watchTick } from "./handlers.js";
 import type { KeyValue } from "./store.js";
+import { Stats } from "./stats.js";
 import { WatchStore } from "./watch.js";
 
 interface Env {
@@ -27,13 +28,17 @@ let botInfo: Bot["botInfo"] | undefined;
 
 async function makeBot(env: Env) {
   applyEnv(env as unknown as Record<string, string | undefined>);
-  const [watches, langs] = await Promise.all([WatchStore.load(env.BOT_KV), LangPrefs.load(env.BOT_KV)]);
-  const bot = createBot({ token: config.telegramToken, watches, langs, watchIntervalMin: WATCH_INTERVAL_MIN, botInfo });
+  const [watches, langs, stats] = await Promise.all([
+    WatchStore.load(env.BOT_KV),
+    LangPrefs.load(env.BOT_KV),
+    Stats.load(env.BOT_KV),
+  ]);
+  const bot = createBot({ token: config.telegramToken, watches, langs, stats, watchIntervalMin: WATCH_INTERVAL_MIN, botInfo });
   if (!botInfo) {
     await bot.init();
     botInfo = bot.botInfo;
   }
-  return { bot, watches };
+  return { bot, watches, stats };
 }
 
 export default {
@@ -48,8 +53,8 @@ export default {
   },
 
   async scheduled(controller: { scheduledTime: number }, env: Env): Promise<void> {
-    const { bot, watches } = await makeBot(env);
+    const { bot, watches, stats } = await makeBot(env);
     const tick = Math.floor(controller.scheduledTime / (WATCH_INTERVAL_MIN * 60_000));
-    await watchTick(bot.api, watches, { maxTokens: MAX_TOKENS_PER_TICK, offset: tick * MAX_TOKENS_PER_TICK });
+    await watchTick(bot.api, watches, { maxTokens: MAX_TOKENS_PER_TICK, offset: tick * MAX_TOKENS_PER_TICK, stats });
   },
 };

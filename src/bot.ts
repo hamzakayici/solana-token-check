@@ -3,6 +3,7 @@ import "./env.js";
 import { config } from "./config.js";
 import { COMMANDS, LangPrefs, createBot, watchTick } from "./handlers.js";
 import { FileKV } from "./store-file.js";
+import { Stats } from "./stats.js";
 import { WatchStore } from "./watch.js";
 
 if (!config.telegramToken) {
@@ -18,7 +19,8 @@ const WATCH_INTERVAL_MIN = Math.max(1, Number(process.env.WATCH_INTERVAL_MIN) ||
 const kv = new FileKV("data");
 const watches = await WatchStore.load(kv);
 const langs = await LangPrefs.load(kv);
-const bot = createBot({ token: config.telegramToken, watches, langs, watchIntervalMin: WATCH_INTERVAL_MIN });
+const stats = await Stats.load(kv);
+const bot = createBot({ token: config.telegramToken, watches, langs, stats, watchIntervalMin: WATCH_INTERVAL_MIN });
 
 await bot.api.setMyCommands(COMMANDS);
 
@@ -26,7 +28,7 @@ let ticking = false;
 setInterval(() => {
   if (ticking) return;
   ticking = true;
-  watchTick(bot.api, watches)
+  watchTick(bot.api, watches, { stats })
     .catch((e) => console.error("watch:", e))
     .finally(() => (ticking = false));
 }, WATCH_INTERVAL_MIN * 60_000);

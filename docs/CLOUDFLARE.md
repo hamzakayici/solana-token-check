@@ -28,12 +28,16 @@ stop the local copy before setting the webhook, and don't start it again while t
    `npm run cf:webhook -- https://solana-token-check.<subdomain>.workers.dev`
 7. Check: open the Worker URL in a browser (it says the bot is running), send `/start` to the bot,
    and watch logs with `npm run cf:logs`.
+8. See usage: `npm run cf:stats` prints how many chats used the bot, checks, `/new` scans,
+   watches and every alert sent (with the liquidity before and after). Chats are stored as
+   short hashes, never as Telegram ids.
 
 ## Limits on the free plan
 
 - 10 ms CPU per request: the bot mostly waits on network calls, which don't count.
 - 50 outgoing requests per run: each cron run re-checks at most 8 watched tokens and rotates
   through the rest on the next runs.
-- 1,000 KV writes per day: the watch list is only written when something changes.
+- 1,000 KV writes per day: the watch list is only written when something changes, and usage
+  stats stop saving repeat events after 600 writes in a day (new chats are still counted).
 
 To go back to running locally: `npx wrangler delete` (or just leave it) and `npm start`.

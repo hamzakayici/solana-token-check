@@ -7,6 +7,7 @@ import { buildReport, TokenNotFoundError } from "./report.js";
 import { formatAlert, formatNewList, formatReport } from "./format.js";
 import { scanNewTokens } from "./scan.js";
 import { loadJson, type KeyValue } from "./store.js";
+import { Stats, alertEntry, type AlertLogEntry } from "./stats.js";
 import { MAX_WATCHES_PER_CHAT, WATCH_DAYS, WatchStore, runWatchCycle, snapshotOf } from "./watch.js";
 
 // All bot behaviour lives here, shared by the Node polling bot (src/bot.ts)
@@ -66,6 +67,8 @@ const TEXT = {
     notFound: "CoinGecko doesn't have this token yet. It may be brand new, not a token, or on another network.",
     error: "Something went wrong while fetching data. Please try again in a minute.",
     refresh: "🔄 Refresh",
+    share: "📣 Share",
+    shareText: (sym: string) => `Check ${sym} before you buy: risk score and plain-language reasons from this Telegram bot.`,
     langSet: "Language set to English.",
     watch: "👁 Watch",
     unwatch: "✋ Stop watching",
@@ -105,6 +108,8 @@ const TEXT = {
     notFound: "CoinGecko'da bu token henüz yok. Çok yeni olabilir, token olmayabilir veya başka bir ağda olabilir.",
     error: "Veri alınırken bir hata oldu. Lütfen bir dakika sonra tekrar deneyin.",
     refresh: "🔄 Yenile",
+    share: "📣 Paylaş",
+    shareText: (sym: string) => `${sym} almadan önce bak: bu Telegram botu riskleri puanlayıp sade bir dille anlatıyor.`,
     langSet: "Dil Türkçe olarak ayarlandı.",
     watch: "👁 Takip et",
     unwatch: "✋ Takibi bırak",
@@ -119,10 +124,21 @@ const TEXT = {
   },
 };
 
-export function keyboard(mint: string, pool: string | null, lang: Lang) {
+/** Link that opens the bot and checks this token right away (t.me/<bot>?start=<mint>). */
+export function deepLink(mint: string) {
+  return `https://t.me/${config.botUsername}?start=${mint}`;
+}
+
+export function shareUrl(mint: string, symbol: string, lang: Lang) {
+  const q = new URLSearchParams({ url: deepLink(mint), text: TEXT[lang].shareText(symbol) });
+  return `https://t.me/share/url?${q}`;
+}
+
+export function keyboard(mint: string, pool: string | null, lang: Lang, symbol = "this token") {
   const kb = new InlineKeyboard().text(TEXT[lang].refresh, `r:${mint}`).text(TEXT[lang].watch, `w:${mint}`).row();
   kb.url("GeckoTerminal", pool ? `https://www.geckoterminal.com/solana/pools/${pool}` : `https://www.geckoterminal.com/solana/tokens/${mint}`);
   kb.url("Solscan", `https://solscan.io/token/${mint}`);
+  kb.url(TEXT[lang].share, shareUrl(mint, symbol, lang));
   return kb;
 }
 
@@ -132,9 +148,10 @@ export interface BotDeps {
   langs: LangPrefs;
   watchIntervalMin: number;
   botInfo?: BotInfo;
+  stats?: Stats;
 }
 
-export function createBot({ token, watches, langs, watchIntervalMin, botInfo }: BotDeps): Bot {
+export function createBot({ token, watches, langs, watchIntervalMin, botInfo, stats }: BotDeps): Bot {
   const bot = new Bot(token, botInfo ? { botInfo } : undefined);
 
   const langOf = (ctx: Context): Lang => {
@@ -153,9 +170,10 @@ export function createBot({ token, watches, langs, watchIntervalMin, botInfo }: 
       const report = await buildReport(mint, { fresh });
       await ctx.api.editMessageText(chatId, msgId, formatReport(report, lang), {
         parse_mode: "HTML",
-        reply_markup: keyboard(mint, report.mainPool, lang),
+        reply_markup: keyboard(mint, report.mainPool, lang, report.symbol.toUpperCase()),
         link_preview_options: { is_disabled: true },
       });
+      await stats?.record(chatId, "check");
     } catch (e) {
       // Refresh with unchanged data: Telegram refuses the edit. The report is already on screen, so leave it.
       if (e instanceof GrammyError && e.description.includes("message is not modified")) return;
@@ -181,6 +199,7 @@ export function createBot({ token, watches, langs, watchIntervalMin, botInfo }: 
       });
       if (res === "exists") return ctx.reply(t.watchExists);
       if (res === "full") return ctx.reply(t.watchFull);
+      await stats?.record(chatId, "watch");
       return ctx.reply(t.watchAdded(report.symbol.toUpperCase(), watchIntervalMin), {
         parse_mode: "HTML",
         reply_markup: new InlineKeyboard().text(t.unwatch, `u:${mint}`),
@@ -190,7 +209,13 @@ export function createBot({ token, watches, langs, watchIntervalMin, botInfo }: 
     }
   }
 
-  bot.command("start", (ctx) => ctx.reply(TEXT[langOf(ctx)].start, { parse_mode: "HTML" }));
+  bot.command("start", async (ctx) => {
+    // Shared links open the bot as /start <mint>: check that token straight away.
+    const mint = extractMint(ctx.match ?? "");
+    if (mint && !isQuoteMint(mint)) return check(ctx, mint, false);
+    await ctx.reply(TEXT[langOf(ctx)].start, { parse_mode: "HTML" });
+    await stats?.record(ctx.chat.id, "start");
+  });
   bot.command("help", (ctx) => ctx.reply(TEXT[langOf(ctx)].help, { parse_mode: "HTML" }));
   bot.command("lang", async (ctx) => {
     const next: Lang = langOf(ctx) === "tr" ? "en" : "tr";
@@ -238,6 +263,7 @@ export function createBot({ token, watches, langs, watchIntervalMin, botInfo }: 
         parse_mode: "HTML",
         reply_markup: kb,
       });
+      await stats?.record(ctx.chat.id, "scan");
     } catch (e) {
       console.error(e);
       await ctx.api.editMessageText(ctx.chat.id, msg.message_id, t.error).catch(() => {});
@@ -278,9 +304,14 @@ export function createBot({ token, watches, langs, watchIntervalMin, botInfo }: 
 }
 
 /** Rug watch pass: re-check watched tokens and message chats whose token got worse. */
-export async function watchTick(api: Api, watches: WatchStore, opts: { maxTokens?: number; offset?: number } = {}) {
+export async function watchTick(
+  api: Api,
+  watches: WatchStore,
+  opts: { maxTokens?: number; offset?: number; stats?: Stats } = {},
+) {
   await watches.expire();
   if (!watches.all().length) return { checked: 0, alerts: 0 };
+  const sent: AlertLogEntry[] = [];
   const res = await runWatchCycle(
     watches,
     (mint) => buildReport(mint, { fresh: true }),
@@ -288,11 +319,13 @@ export async function watchTick(api: Api, watches: WatchStore, opts: { maxTokens
       await api.sendMessage(w.chatId, formatAlert(w, report, reasons, w.lang), {
         parse_mode: "HTML",
         link_preview_options: { is_disabled: true },
-        reply_markup: keyboard(w.mint, report.mainPool, w.lang),
+        reply_markup: keyboard(w.mint, report.mainPool, w.lang, w.symbol),
       });
+      sent.push(alertEntry(w, reasons, report.risk.score, report.risk.facts.liquidityUsd));
     },
-    opts,
+    { maxTokens: opts.maxTokens, offset: opts.offset },
   );
+  await opts.stats?.recordAlerts(sent);
   if (res.alerts) console.log(`watch: checked ${res.checked} tokens, sent ${res.alerts} alerts`);
   return res;
 }

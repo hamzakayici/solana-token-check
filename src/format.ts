@@ -14,7 +14,9 @@ export function usd(n: number | null | undefined): string {
   if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
   if (n >= 1) return `$${n.toFixed(2)}`;
   if (n === 0) return "$0";
-  return `$${n.toPrecision(3)}`;
+  // Plain decimals, never scientific notation: 3.84e-7 becomes $0.000000384.
+  const digits = Math.min(20, Math.max(2, 2 - Math.floor(Math.log10(Math.abs(n)))));
+  return `$${n.toFixed(digits)}`;
 }
 
 function age(hours: number, lang: Lang): string {

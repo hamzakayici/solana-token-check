@@ -16,6 +16,7 @@ function fromEnv(env: Env) {
     coingeckoPlan: plan(env),
     solanaRpcUrl: env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
     defaultLang: (env.DEFAULT_LANG === "tr" ? "tr" : "en") as Lang,
+    botUsername: env.BOT_USERNAME || "solana_tokencheck_bot",
   };
 }
 

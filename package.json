@@ -17,7 +17,8 @@
     "cf:secrets": "tsx scripts/cf-secrets.ts",
     "cf:migrate": "tsx scripts/cf-migrate.ts",
     "cf:webhook": "tsx scripts/set-webhook.ts",
-    "cf:logs": "wrangler tail"
+    "cf:logs": "wrangler tail",
+    "cf:stats": "tsx scripts/stats.ts"
   },
   "dependencies": {
     "grammy": "^1.48.0",
