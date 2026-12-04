@@ -50,4 +50,15 @@ describe("assess", () => {
     expect(r.score).toBe(100);
     expect(r.findings).toEqual([]);
   });
+
+  it("never lets a minutes-old token look safe, even with good liquidity", () => {
+    const young = (minutes: number) =>
+      bonkPools.map((p) => ({ ...p, pool_created_at: new Date(NOW.getTime() - minutes * 60_000).toISOString() }));
+    const oneMinute = assess({ info: bonkInfo, market: bonkMarket, pools: young(1), trades: [], mint: null, now: NOW });
+    expect(oneMinute.verdict).toBe("high");
+    expect(oneMinute.score).toBeLessThanOrEqual(45);
+    const fewHours = assess({ info: bonkInfo, market: bonkMarket, pools: young(180), trades: [], mint: null, now: NOW });
+    expect(fewHours.verdict).toBe("caution");
+    expect(fewHours.score).toBeLessThanOrEqual(60);
+  });
 });

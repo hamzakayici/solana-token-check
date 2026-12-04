@@ -181,7 +181,9 @@ export function assess(input: RiskInput): RiskReport {
   if (info?.gt_verified) f.push({ id: "verified", severity: "good", params: {} });
   const hasSocials =
     (info?.websites?.length ?? 0) > 0 || !!info?.twitter_handle || !!info?.telegram_handle || !!info?.discord_url;
-  if (info && !hasSocials) f.push({ id: "no_socials", severity: "low", params: {} });
+  // No website or socials matters much more for a brand-new token than for an old one.
+  const young = oldestAgeH !== null && oldestAgeH < 24 * 7;
+  if (info && !hasSocials) f.push({ id: "no_socials", severity: young ? "medium" : "low", params: {} });
 
   // ---------- Score ----------
   let score = 100;
@@ -189,6 +191,9 @@ export function assess(input: RiskInput): RiskReport {
   score = Math.max(0, Math.min(100, Math.round(score)));
   const hasCritical = f.some((x) => x.severity === "critical");
   if (hasCritical) score = Math.min(score, 25);
+  // Most rugs happen in the first hours, so very young tokens can never look safe.
+  if (oldestAgeH !== null && oldestAgeH < 1) score = Math.min(score, 45);
+  else if (oldestAgeH !== null && oldestAgeH < 24) score = Math.min(score, 60);
 
   const verdict: Verdict = hasCritical || score < 50 ? "high" : score < 75 ? "caution" : "lower";
 
