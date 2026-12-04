@@ -4,6 +4,7 @@ import { formatAlert, formatNewList, toPlainText } from "../src/format.js";
 import type { TokenReport } from "../src/report.js";
 import { assess } from "../src/risk.js";
 import { scanNewTokens } from "../src/scan.js";
+import { MemoryKV } from "../src/store.js";
 import { WatchStore, diffSnapshots, runWatchCycle, snapshotOf, type Snapshot, type Watch } from "../src/watch.js";
 import { NOW, bonkInfo, bonkMarket, bonkPools } from "./fixtures.js";
 
@@ -56,10 +57,10 @@ describe("diffSnapshots", () => {
 
 describe("WatchStore and runWatchCycle", () => {
   it("limits duplicates and alerts once per change", async () => {
-    const store = new WatchStore(null);
-    expect(store.add(watch(snapshotOf(report("1360000"))))).toBe("added");
-    expect(store.add(watch(snapshotOf(report("1360000"))))).toBe("exists");
-    expect(store.add(watch(snapshotOf(report("1360000")), 2))).toBe("added");
+    const store = await WatchStore.load(null);
+    expect(await store.add(watch(snapshotOf(report("1360000"))))).toBe("added");
+    expect(await store.add(watch(snapshotOf(report("1360000"))))).toBe("exists");
+    expect(await store.add(watch(snapshotOf(report("1360000")), 2))).toBe("added");
 
     let builds = 0;
     const sent: string[] = [];
@@ -80,15 +81,46 @@ describe("WatchStore and runWatchCycle", () => {
     const second = await runWatchCycle(store, build, notify);
     expect(second.alerts).toBe(0); // same state, no repeat alert
 
-    expect(store.remove(1, bonkInfo.address)).toBe(true);
+    expect(await store.remove(1, bonkInfo.address)).toBe(true);
     expect(store.forChat(1)).toEqual([]);
   });
 
-  it("expires old watches", () => {
-    const store = new WatchStore(null);
-    store.add({ ...watch(snap()), since: "2026-11-01T00:00:00Z" });
-    expect(store.expire(NOW)).toHaveLength(1);
+  it("expires old watches", async () => {
+    const store = await WatchStore.load(null);
+    await store.add({ ...watch(snap()), since: "2026-11-01T00:00:00Z" });
+    expect(await store.expire(NOW)).toHaveLength(1);
     expect(store.all()).toEqual([]);
+  });
+});
+
+describe("WatchStore persistence", () => {
+  it("survives a restart through the key-value store and writes only on change", async () => {
+    const kv = new MemoryKV();
+    let writes = 0;
+    const counting = { get: (k: string) => kv.get(k), put: async (k: string, v: string) => { writes++; await kv.put(k, v); } };
+    const a = await WatchStore.load(counting);
+    await a.add(watch(snapshotOf(report("1360000"))));
+    expect(writes).toBe(1);
+
+    // Same state on every pass: no alert, no write.
+    await runWatchCycle(a, async () => report("1360000"), async () => {});
+    expect(writes).toBe(1);
+
+    const b = await WatchStore.load(counting);
+    expect(b.forChat(1)).toHaveLength(1);
+  });
+
+  it("checks at most maxTokens per pass and rotates through the rest", async () => {
+    const store = await WatchStore.load(null);
+    for (const m of ["A", "B", "C"]) await store.add({ ...watch(snap()), mint: m });
+    const seen: string[] = [];
+    const build = async (m: string) => {
+      seen.push(m);
+      return report("80000", m);
+    };
+    await runWatchCycle(store, build, async () => {}, { maxTokens: 2, offset: 0 });
+    await runWatchCycle(store, build, async () => {}, { maxTokens: 2, offset: 2 });
+    expect(seen).toEqual(["A", "B", "C", "A"]);
   });
 });
 

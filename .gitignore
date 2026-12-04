@@ -6,3 +6,4 @@ dist/
 data/
 
 video/node_modules/
+.wrangler/

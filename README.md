@@ -88,6 +88,20 @@ npm test
 npm run typecheck
 ```
 
+### Host it free on Cloudflare Workers
+
+The live bot runs on Cloudflare Workers (free plan): Telegram sends updates to a webhook,
+and a cron trigger re-checks watched tokens every 3 minutes. Watches and language choices
+are kept in Workers KV. Full steps are in [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md); in short:
+
+```bash
+npx wrangler login
+npx wrangler kv namespace create BOT_KV   # put the id in wrangler.toml
+npm run cf:deploy
+npm run cf:secrets                         # uploads keys from .env, never printed
+npm run cf:webhook -- https://solana-token-check.<subdomain>.workers.dev
+```
+
 ### Environment variables
 
 | Name | Required | Description |
@@ -103,7 +117,10 @@ npm run typecheck
 
 ```
 src/
-  bot.ts        Telegram bot (grammY)
+  handlers.ts   Telegram commands, buttons and messages (grammY), shared by both hosts
+  bot.ts        Run on your computer or a server (long polling, data in data/)
+  worker.ts     Run on Cloudflare Workers (webhook + cron, data in KV)
+  store.ts      Small key-value interface used for watches and language choices
   cli.ts        Terminal version
   coingecko.ts  CoinGecko onchain API client
   solana.ts     Mint account reader and Token-2022 extension parser
@@ -112,6 +129,7 @@ src/
   report.ts     Fetches everything and runs the engine, with a 60s cache
   scan.ts       /new: newest pools from CoinGecko, checked one by one
   watch.ts      Rug watch: snapshots, change detection, saved watch list
+scripts/        Cloudflare helpers: upload secrets, copy local data, set the webhook
 test/           Unit tests for the engine, parser, mint reader and client
 ```
 

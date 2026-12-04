@@ -1,0 +1,25 @@
+name = "solana-token-check"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Rug watch: re-check watched tokens every 3 minutes.
+[triggers]
+crons = ["*/3 * * * *"]
+
+# Watch list and language choices. Create with:
+#   npx wrangler kv namespace create BOT_KV
+# and paste the id it prints here.
+[[kv_namespaces]]
+binding = "BOT_KV"
+id = "90c2d61ae71147d38091d3b1c49a10c9"
+
+[vars]
+COINGECKO_PLAN = "pro"
+DEFAULT_LANG = "en"
+
+[observability]
+enabled = true
+
+# Secrets (never in this file): TELEGRAM_BOT_TOKEN, COINGECKO_API_KEY, WEBHOOK_SECRET.
+# `npm run cf:secrets` uploads them from your local .env.

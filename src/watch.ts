@@ -1,6 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import type { Lang } from "./config.js";
+import { loadJson, type KeyValue } from "./store.js";
 import type { Verdict } from "./risk.js";
 import type { TokenReport } from "./report.js";
 
@@ -65,24 +64,21 @@ export function diffSnapshots(prev: Snapshot, next: Snapshot): AlertReason[] {
   return out;
 }
 
-/** In-memory list of watches, saved to a small JSON file so they survive restarts. */
+/** List of watches, saved under one key so it survives restarts (JSON file on Node, KV on Cloudflare). */
 export class WatchStore {
-  private items: Watch[] = [];
+  private constructor(
+    private items: Watch[],
+    private kv: KeyValue | null,
+    private key: string,
+  ) {}
 
-  constructor(private file: string | null = "data/watches.json") {
-    if (file && existsSync(file)) {
-      try {
-        this.items = JSON.parse(readFileSync(file, "utf8")) as Watch[];
-      } catch {
-        this.items = [];
-      }
-    }
+  static async load(kv: KeyValue | null, key = "watches"): Promise<WatchStore> {
+    const items = kv ? await loadJson<Watch[]>(kv, key, []) : [];
+    return new WatchStore(Array.isArray(items) ? items : [], kv, key);
   }
 
-  private save() {
-    if (!this.file) return;
-    mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(this.file, JSON.stringify(this.items, null, 2));
+  private async save() {
+    if (this.kv) await this.kv.put(this.key, JSON.stringify(this.items));
   }
 
   all(): Watch[] {
@@ -94,36 +90,39 @@ export class WatchStore {
   }
 
   /** Returns "added", "exists" or "full". */
-  add(w: Watch): "added" | "exists" | "full" {
+  async add(w: Watch): Promise<"added" | "exists" | "full"> {
     if (this.items.some((x) => x.chatId === w.chatId && x.mint === w.mint)) return "exists";
     if (this.forChat(w.chatId).length >= MAX_WATCHES_PER_CHAT) return "full";
     this.items.push(w);
-    this.save();
+    await this.save();
     return "added";
   }
 
-  remove(chatId: number, mint: string): boolean {
+  async remove(chatId: number, mint: string): Promise<boolean> {
     const before = this.items.length;
     this.items = this.items.filter((x) => !(x.chatId === chatId && x.mint === mint));
-    if (this.items.length !== before) this.save();
-    return this.items.length !== before;
+    const removed = this.items.length !== before;
+    if (removed) await this.save();
+    return removed;
   }
 
-  update(chatId: number, mint: string, last: Snapshot) {
-    const w = this.items.find((x) => x.chatId === chatId && x.mint === mint);
-    if (w) {
-      w.last = last;
-      this.save();
+  /** Moves the baseline snapshots forward for the given watches in one write. */
+  async updateMany(changes: { chatId: number; mint: string; last: Snapshot }[]) {
+    if (!changes.length) return;
+    for (const c of changes) {
+      const w = this.items.find((x) => x.chatId === c.chatId && x.mint === c.mint);
+      if (w) w.last = c.last;
     }
+    await this.save();
   }
 
   /** Drops watches older than WATCH_DAYS and returns them. */
-  expire(now = new Date()): Watch[] {
+  async expire(now = new Date()): Promise<Watch[]> {
     const cutoff = now.getTime() - WATCH_DAYS * 86_400_000;
     const old = this.items.filter((w) => Date.parse(w.since) < cutoff);
     if (old.length) {
       this.items = this.items.filter((w) => Date.parse(w.since) >= cutoff);
-      this.save();
+      await this.save();
     }
     return old;
   }
@@ -131,19 +130,31 @@ export class WatchStore {
 
 /**
  * One pass over all watches. Each token is fetched once even if several chats watch it.
- * `notify` is called for every watch whose token got worse; the stored snapshot is then
- * moved forward so the same change doesn't alert twice.
+ * `notify` is called for every watch whose token got worse than its baseline (the snapshot
+ * taken when watching started, or at the last alert). After an alert the baseline moves
+ * forward so the same change doesn't alert twice. Baselines are only written on alerts,
+ * which keeps storage writes low (Cloudflare KV's free plan allows 1,000 writes a day).
+ * `maxTokens` caps how many tokens one pass checks (Workers allow 50 outgoing requests per run);
+ * the oldest-checked tokens go first so every token gets its turn.
  */
 export async function runWatchCycle(
   store: WatchStore,
   build: (mint: string) => Promise<TokenReport>,
   notify: (w: Watch, report: TokenReport, reasons: AlertReason[]) => Promise<void>,
+  opts: { maxTokens?: number; offset?: number } = {},
 ): Promise<{ checked: number; alerts: number }> {
   const byMint = new Map<string, Watch[]>();
   for (const w of store.all()) byMint.set(w.mint, [...(byMint.get(w.mint) ?? []), w]);
 
+  let mints = [...byMint.keys()];
+  if (opts.maxTokens !== undefined && mints.length > opts.maxTokens) {
+    const start = (opts.offset ?? 0) % mints.length;
+    mints = [...mints.slice(start), ...mints.slice(0, start)].slice(0, opts.maxTokens);
+  }
+
   let alerts = 0;
-  for (const [mint, watches] of byMint) {
+  const moved: { chatId: number; mint: string; last: Snapshot }[] = [];
+  for (const mint of mints) {
     let report: TokenReport;
     try {
       report = await build(mint);
@@ -152,14 +163,14 @@ export async function runWatchCycle(
       continue;
     }
     const next = snapshotOf(report);
-    for (const w of watches) {
+    for (const w of byMint.get(mint)!) {
       const reasons = diffSnapshots(w.last, next);
-      if (reasons.length) {
-        alerts++;
-        await notify(w, report, reasons).catch((e) => console.error("watch: notify failed:", e));
-      }
-      store.update(w.chatId, w.mint, next);
+      if (!reasons.length) continue;
+      alerts++;
+      await notify(w, report, reasons).catch((e) => console.error("watch: notify failed:", e));
+      moved.push({ chatId: w.chatId, mint: w.mint, last: next });
     }
   }
-  return { checked: byMint.size, alerts };
+  await store.updateMany(moved);
+  return { checked: mints.length, alerts };
 }

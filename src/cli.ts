@@ -1,5 +1,6 @@
 // Check a token from the terminal, without Telegram:
 //   npm run check -- <mint address or link> [--tr] [--json]
+import "./env.js";
 import { extractMint } from "./parse.js";
 import { buildReport } from "./report.js";
 import { formatReport, toPlainText } from "./format.js";
