@@ -1,0 +1,25 @@
+{
+  "name": "solana-token-check",
+  "version": "0.1.0",
+  "description": "Telegram bot that explains the risks of a Solana token in plain language before you buy it. Data by CoinGecko API.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "bot": "tsx src/bot.ts",
+    "check": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "grammy": "^1.48.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
