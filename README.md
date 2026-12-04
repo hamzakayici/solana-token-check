@@ -18,6 +18,17 @@ Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-ta
 - **📣 Share.** Every report has a Share button. The link opens the bot and checks that token straight away.
 - **English and Turkish.** Picks the language from your Telegram settings, `/lang` switches it.
 
+## Caught live
+
+On 4 December 2026 the bot's `/new` list showed BEER as 🔴 30/100: two minutes old, $1.5K liquidity.
+We tapped **Watch**. Three minutes later the bot sent the first alert: liquidity down 70% ($1.5K to $444).
+Two more followed as the score fell to 0/100.
+
+<p align="center">
+<img src="docs/screenshots/new-list.png" alt="/new list of the newest Solana tokens" width="360">
+<img src="docs/screenshots/alert-beer.png" alt="Rug watch alerts for BEER as its liquidity was pulled" width="360">
+</p>
+
 ## The problem
 
 New Solana tokens launch every minute. Most buyers check a chart and a Telegram group, then buy. The facts that decide whether they can ever sell again (who can mint more, who can freeze wallets, how thin the liquidity is, whether a few wallets own everything) are spread across explorers and dashboards written for experts. This bot puts those facts in one message that someone new to crypto can read.

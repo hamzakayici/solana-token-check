@@ -38,6 +38,10 @@ Every report shows "Data by CoinGecko API".
 
 Besides CoinGecko data, the bot reads each token's mint account directly from a Solana RPC node (`getAccountInfo`, jsonParsed). This double-checks mint and freeze authority and detects Token-2022 traps that can hurt buyers: transfer fees, permanent delegate and default-frozen accounts.
 
+## Caught live
+
+On 4 Dec 2026, `/new` listed BEER at 30/100 (2 minutes old, $1.5K liquidity). After tapping Watch, the bot alerted within 3 minutes that liquidity had dropped 70% ($1.5K to $444), then twice more as the score fell to 0/100. Screenshots: docs/screenshots/new-list.png and alert-beer.png in the repo.
+
 ## Example
 
 Openai Goblin (AILEDGER) launched with $80K liquidity. 16 minutes later its liquidity was $0.0009. The bot scores any token younger than an hour at 45/100 or lower (high risk), and a watch on it alerts the user as soon as liquidity drops by half.
