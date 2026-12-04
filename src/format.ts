@@ -28,6 +28,9 @@ function age(hours: number, lang: Lang): string {
   return lang === "tr" ? `${d} gün` : `${d} days`;
 }
 
+/** 12 → "12", 31193240 → "31M" */
+const ratio = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(0)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}K` : n.toFixed(0));
+
 const pct = (n: number | string) => `${Number(n).toFixed(1)}%`;
 
 type Msg = (p: Finding["params"], lang: Lang) => string;
@@ -49,7 +52,7 @@ const T: Record<Lang, Record<Finding["id"], Msg>> = {
     sell_pressure: (p) => `Heavy selling in the last 6h: <b>${p.sells} sells vs ${p.buys} buys</b>.`,
     price_crash: (p) => `Price fell <b>${pct(Math.abs(Number(p.pct)))}</b> in the last ${p.window}.`,
     whale_sells: (p) => `<b>${p.count} large sells</b> (total ${usd(Number(p.usd))}) in the last 24h.`,
-    wash_volume: (p) => `24h volume is <b>${Number(p.ratio).toFixed(0)}×</b> the liquidity. That can mean bots trading back and forth.`,
+    wash_volume: (p) => `24h volume is <b>${ratio(Number(p.ratio))}×</b> the liquidity. That can mean bots trading back and forth.`,
     low_gt_score: (p) => `Low GeckoTerminal trust score: <b>${Number(p.score).toFixed(0)}/100</b>.`,
     no_socials: () => "No website or social links on record.",
     authorities_revoked: () => "Mint and freeze authority are <b>revoked</b>: supply is fixed and tokens can't be frozen.",
@@ -73,7 +76,7 @@ const T: Record<Lang, Record<Finding["id"], Msg>> = {
     sell_pressure: (p) => `Son 6 saatte yoğun satış: <b>${p.sells} satış, ${p.buys} alış</b>.`,
     price_crash: (p) => `Fiyat son ${p.window === "24h" ? "24 saatte" : "6 saatte"} <b>%${Math.abs(Number(p.pct)).toFixed(1)} düştü</b>.`,
     whale_sells: (p) => `Son 24 saatte <b>${p.count} büyük satış</b> (toplam ${usd(Number(p.usd))}).`,
-    wash_volume: (p) => `24 saatlik hacim likiditenin <b>${Number(p.ratio).toFixed(0)} katı</b>. Botların kendi aralarında işlem yaptığını gösterebilir.`,
+    wash_volume: (p) => `24 saatlik hacim likiditenin <b>${ratio(Number(p.ratio))} katı</b>. Botların kendi aralarında işlem yaptığını gösterebilir.`,
     low_gt_score: (p) => `GeckoTerminal güven puanı düşük: <b>${Number(p.score).toFixed(0)}/100</b>.`,
     no_socials: () => "Kayıtlı web sitesi veya sosyal medya hesabı yok.",
     authorities_revoked: () => "Basım ve dondurma yetkisi <b>kaldırılmış</b>: arz sabit, tokenlar dondurulamaz.",
