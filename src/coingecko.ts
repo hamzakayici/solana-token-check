@@ -70,6 +70,15 @@ export interface Trade {
   is_anomalous?: boolean;
 }
 
+export interface NewPool {
+  address: string;
+  name: string;
+  pool_created_at?: string | null;
+  reserve_in_usd?: string | null;
+  /** Mint of the pool's base token (the new token, not SOL/USDC). */
+  baseMint: string | null;
+}
+
 export interface TopHolder {
   address: string;
   label?: string | null;
@@ -125,6 +134,23 @@ export class CoinGeckoClient {
   async poolTrades(pool: string): Promise<Trade[]> {
     const r = await this.get<{ data: { attributes: Trade }[] }>(`/networks/solana/pools/${pool}/trades`);
     return r.data.map((d) => d.attributes);
+  }
+
+  /** Pools created most recently on Solana (newest first). */
+  async newPools(): Promise<NewPool[]> {
+    const r = await this.get<{
+      data: { attributes: Omit<NewPool, "baseMint">; relationships?: { base_token?: { data?: { id?: string } } } }[];
+    }>(`/networks/solana/new_pools`);
+    return r.data.map((d) => {
+      const id = d.relationships?.base_token?.data?.id ?? "";
+      return {
+        address: d.attributes.address,
+        name: d.attributes.name,
+        pool_created_at: d.attributes.pool_created_at,
+        reserve_in_usd: d.attributes.reserve_in_usd,
+        baseMint: id.startsWith("solana_") ? id.slice("solana_".length) : null,
+      };
+    });
   }
 
   /** Top holders (paid plans only). Returns null when the plan doesn't include it. */

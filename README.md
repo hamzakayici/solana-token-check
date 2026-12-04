@@ -6,7 +6,16 @@ Paste a token address or a link from pump.fun, GeckoTerminal, DexScreener, Birde
 
 Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (Consumer Apps track) by CoinGecko API and Superteam.
 
-<!-- Add 2-4 screenshots or GIFs here before submitting -->
+<p align="center"><img src="docs/screenshots/report-bonk.png" alt="Risk report for BONK in Telegram" width="420"></p>
+
+**Try it:** [@solana_tokencheck_bot](https://t.me/solana_tokencheck_bot)
+
+## Features
+
+- **Instant risk report.** Paste an address or link, get a verdict, a score and plain-language reasons.
+- **🆕 /new.** Checks the newest Solana tokens straight from CoinGecko's new pools feed and ranks them by risk, so you see the traps before they trend.
+- **👁 Rug watch.** Tap *Watch* under any report. The bot re-checks the token every few minutes for 7 days and messages you the moment liquidity is pulled, the verdict gets worse or a new critical power (mint, freeze, permanent delegate) appears.
+- **English and Turkish.** Picks the language from your Telegram settings, `/lang` switches it.
 
 ## The problem
 
@@ -39,6 +48,11 @@ CoinGecko's onchain endpoints are the core of the product. Every report calls:
 - `GET /onchain/networks/solana/tokens/{address}` for price, liquidity and 24h volume
 - `GET /onchain/networks/solana/tokens/{address}/pools` for pool age, price change and buy/sell counts
 - `GET /onchain/networks/solana/pools/{pool}/trades` for large sells in the last 24 hours
+
+The `/new` command and rug watch add:
+
+- `GET /onchain/networks/solana/new_pools` to find the newest tokens, which are then run through the full check above
+- The same token endpoints, called again every few minutes for watched tokens, to spot liquidity being pulled
 
 All data shown in the bot is attributed as "Data by CoinGecko API".
 
@@ -83,6 +97,7 @@ npm run typecheck
 | `COINGECKO_PLAN` | No | `pro` (paid and hackathon keys, default), `demo` (free Demo key) or `public` (no key, rate limited, for trying it out) |
 | `SOLANA_RPC_URL` | No | Defaults to the public mainnet RPC |
 | `DEFAULT_LANG` | No | `en` or `tr` |
+| `WATCH_INTERVAL_MIN` | No | How often watched tokens are re-checked, in minutes (default 3) |
 
 ## Project layout
 
@@ -95,6 +110,8 @@ src/
   risk.ts       Pure risk engine: data in, findings and score out
   format.ts     English and Turkish messages
   report.ts     Fetches everything and runs the engine, with a 60s cache
+  scan.ts       /new: newest pools from CoinGecko, checked one by one
+  watch.ts      Rug watch: snapshots, change detection, saved watch list
 test/           Unit tests for the engine, parser, mint reader and client
 ```
 

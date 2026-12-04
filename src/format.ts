@@ -1,6 +1,7 @@
 import type { Lang } from "./config.js";
 import type { Finding, Severity, Verdict } from "./risk.js";
 import type { TokenReport } from "./report.js";
+import type { AlertReason, Watch } from "./watch.js";
 
 // Plain-language messages in English and Turkish. Telegram HTML parse mode.
 
@@ -148,6 +149,72 @@ export function formatReport(r: TokenReport, lang: Lang): string {
   lines.push("");
   lines.push(`<i>${t.disclaimer}</i>`);
   lines.push(`<i>${t.attribution}</i>`);
+  return lines.join("\n");
+}
+
+const ALERT = {
+  en: {
+    title: "🚨 <b>RUG WATCH ALERT</b>",
+    liquidity_drop: (a: Extract<AlertReason, { id: "liquidity_drop" }>) =>
+      `Liquidity fell from <b>${usd(a.fromUsd)}</b> to <b>${usd(a.toUsd)}</b> (−${Math.round((1 - a.toUsd / a.fromUsd) * 100)}%). This is how a rug pull looks.`,
+    score_drop: (a: Extract<AlertReason, { id: "score_drop" }>) => `Risk score dropped from <b>${a.from}</b> to <b>${a.to}</b>.`,
+    verdict_worse: (a: Extract<AlertReason, { id: "verdict_worse" }>) =>
+      `Verdict changed: ${VERDICT.en[a.from]} → <b>${VERDICT.en[a.to]}</b>.`,
+    new_critical: (a: Extract<AlertReason, { id: "new_critical" }>, lang: Lang) =>
+      `New danger: ${T[lang][a.findingId as Finding["id"]]?.({}, lang) ?? a.findingId}`,
+    footer: "Watching since",
+  },
+  tr: {
+    title: "🚨 <b>RUG TAKİBİ UYARISI</b>",
+    liquidity_drop: (a: Extract<AlertReason, { id: "liquidity_drop" }>) =>
+      `Likidite <b>${usd(a.fromUsd)}</b> seviyesinden <b>${usd(a.toUsd)}</b> seviyesine düştü (−%${Math.round((1 - a.toUsd / a.fromUsd) * 100)}). Rug pull tam olarak böyle görünür.`,
+    score_drop: (a: Extract<AlertReason, { id: "score_drop" }>) => `Risk puanı <b>${a.from}</b> puandan <b>${a.to}</b> puana düştü.`,
+    verdict_worse: (a: Extract<AlertReason, { id: "verdict_worse" }>) =>
+      `Sonuç değişti: ${VERDICT.tr[a.from]} → <b>${VERDICT.tr[a.to]}</b>.`,
+    new_critical: (a: Extract<AlertReason, { id: "new_critical" }>, lang: Lang) =>
+      `Yeni tehlike: ${T[lang][a.findingId as Finding["id"]]?.({}, lang) ?? a.findingId}`,
+    footer: "Takip başlangıcı",
+  },
+};
+
+/** Message sent to a chat when a watched token gets worse. */
+export function formatAlert(w: Watch, r: TokenReport, reasons: AlertReason[], lang: Lang): string {
+  const a = ALERT[lang];
+  const lines = [a.title, "", `<b>${esc(r.name)}</b> (${esc(r.symbol.toUpperCase())})`, `<code>${r.mint}</code>`, ""];
+  for (const x of reasons) {
+    if (x.id === "liquidity_drop") lines.push(`⛔ ${a.liquidity_drop(x)}`);
+    else if (x.id === "score_drop") lines.push(`🔴 ${a.score_drop(x)}`);
+    else if (x.id === "verdict_worse") lines.push(`🔴 ${a.verdict_worse(x)}`);
+    else lines.push(`⛔ ${a.new_critical(x, lang)}`);
+  }
+  lines.push("");
+  lines.push(`<b>${VERDICT[lang][r.risk.verdict]}</b> · ${r.risk.score}/100`);
+  lines.push(`<i>${a.footer}: ${w.since.slice(0, 16).replace("T", " ")} UTC</i>`);
+  lines.push(`<i>${L[lang].attribution}</i>`);
+  return lines.join("\n");
+}
+
+const NEW = {
+  en: { title: "🆕 <b>Newest Solana tokens, checked</b>", empty: "No new tokens right now. Try again in a minute.", hint: "Tap a token for the full report." },
+  tr: { title: "🆕 <b>En yeni Solana tokenları, kontrol edildi</b>", empty: "Şu an yeni token yok. Bir dakika sonra tekrar deneyin.", hint: "Tam rapor için bir tokena dokunun." },
+};
+
+/** Compact list for /new: one line per token with verdict, score, age and liquidity. */
+export function formatNewList(reports: TokenReport[], lang: Lang): string {
+  const n = NEW[lang];
+  if (!reports.length) return n.empty;
+  const lines = [n.title, ""];
+  for (const r of reports) {
+    const fx = r.risk.facts;
+    const icon = VERDICT[lang][r.risk.verdict].split(" ")[0];
+    const ageTxt = fx.oldestPoolAgeHours !== null ? age(fx.oldestPoolAgeHours, lang) : "–";
+    lines.push(`${icon} <b>${esc(r.symbol.toUpperCase())}</b> · ${r.risk.score}/100 · ${ageTxt} · ${usd(fx.liquidityUsd)}`);
+    const worst = r.risk.findings.find((f) => f.severity !== "good");
+    if (worst) lines.push(`   ${ICON[worst.severity]} ${toPlainText(T[lang][worst.id](worst.params, lang))}`);
+  }
+  lines.push("");
+  lines.push(`<i>${n.hint}</i>`);
+  lines.push(`<i>${L[lang].attribution}</i>`);
   return lines.join("\n");
 }
 
