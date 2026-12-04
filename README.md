@@ -8,7 +8,7 @@ Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-ta
 
 <p align="center"><img src="docs/screenshots/report-bonk.png" alt="Risk report for BONK in Telegram" width="420"></p>
 
-**Try it:** [@solana_tokencheck_bot](https://t.me/solana_tokencheck_bot)
+**Try it:** [@solana_tokencheck_bot](https://t.me/solana_tokencheck_bot) · **Demo video (1:33):** [youtu.be/K-3HI0X4g6o](https://youtu.be/K-3HI0X4g6o)
 
 ## Features
 
