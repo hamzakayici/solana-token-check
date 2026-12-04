@@ -17,8 +17,12 @@ export function usd(n: number | null | undefined): string {
 }
 
 function age(hours: number, lang: Lang): string {
-  if (hours < 1) return lang === "tr" ? `${Math.round(hours * 60)} dakika` : `${Math.round(hours * 60)} minutes`;
-  if (hours < 48) return lang === "tr" ? `${Math.round(hours)} saat` : `${Math.round(hours)} hours`;
+  const en = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  if (hours < 1) {
+    const m = Math.max(1, Math.round(hours * 60));
+    return lang === "tr" ? `${m} dakika` : en(m, "minute");
+  }
+  if (hours < 48) return lang === "tr" ? `${Math.round(hours)} saat` : en(Math.round(hours), "hour");
   const d = Math.round(hours / 24);
   return lang === "tr" ? `${d} gün` : `${d} days`;
 }
