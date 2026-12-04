@@ -1,4 +1,4 @@
-import { Bot, InlineKeyboard, type Context } from "grammy";
+import { Bot, GrammyError, InlineKeyboard, type Context } from "grammy";
 import { config, type Lang } from "./config.js";
 import { extractMint, isQuoteMint } from "./parse.js";
 import { buildReport, TokenNotFoundError } from "./report.js";
@@ -129,6 +129,8 @@ async function check(ctx: Context, mint: string, fresh: boolean, editMessageId?:
       link_preview_options: { is_disabled: true },
     });
   } catch (e) {
+    // Refresh with unchanged data: Telegram refuses the edit. The report is already on screen, so leave it.
+    if (e instanceof GrammyError && e.description.includes("message is not modified")) return;
     const text = e instanceof TokenNotFoundError ? t.notFound : t.error;
     if (!(e instanceof TokenNotFoundError)) console.error(e);
     await ctx.api.editMessageText(chatId, msgId, text).catch(() => {});
