@@ -23,7 +23,7 @@ const api = new Api(token);
 await api.setWebhook(`${base}/telegram`, {
   secret_token: secret,
   drop_pending_updates: false,
-  allowed_updates: ["message", "callback_query"],
+  allowed_updates: ["message", "callback_query", "my_chat_member"],
 });
 await api.setMyCommands(COMMANDS);
 const info = await api.getWebhookInfo();

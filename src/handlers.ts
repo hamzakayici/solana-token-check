@@ -4,7 +4,7 @@ type BotInfo = NonNullable<BotConfig<Context>["botInfo"]>;
 import { config, type Lang } from "./config.js";
 import { extractMint, isQuoteMint } from "./parse.js";
 import { buildReport, TokenNotFoundError } from "./report.js";
-import { formatAlert, formatNewList, formatReport } from "./format.js";
+import { formatAlert, formatCompact, formatNewList, formatReport } from "./format.js";
 import { scanNewTokens } from "./scan.js";
 import { loadJson, type KeyValue } from "./store.js";
 import { Stats, alertEntry, type AlertLogEntry } from "./stats.js";
@@ -35,6 +35,7 @@ export const COMMANDS = [
   { command: "start", description: "How to use the bot" },
   { command: "help", description: "What the bot checks" },
   { command: "new", description: "Check the newest Solana tokens" },
+  { command: "check", description: "Check a token: /check <address>" },
   { command: "watching", description: "Tokens you are watching" },
   { command: "lang", description: "English / Türkçe" },
 ];
@@ -80,6 +81,13 @@ const TEXT = {
     watchNone: "You're not watching any tokens. Check a token and tap 👁 Watch.",
     watchList: "<b>Watching</b>",
     scanning: "🔎 Checking the newest Solana tokens…",
+    addToGroup: "➕ Add me to a group",
+    fullReport: "📋 Full report",
+    groupHello:
+      "👋 Hi! Paste a <b>Solana token address</b> or a pump.fun / DexScreener link here and I'll reply with a short risk check.\n\n" +
+      "If I don't react to plain messages, use /check &lt;address&gt;, or make me an admin so I can see links.\n" +
+      "/new checks the newest Solana tokens · /lang English / Türkçe\n\n" +
+      "<i>Data by CoinGecko API. Not financial advice.</i>",
   },
   tr: {
     start:
@@ -121,8 +129,31 @@ const TEXT = {
     watchNone: "Takip ettiğiniz token yok. Bir tokenı kontrol edip 👁 Takip et düğmesine basın.",
     watchList: "<b>Takip edilenler</b>",
     scanning: "🔎 En yeni Solana tokenları kontrol ediliyor…",
+    addToGroup: "➕ Beni bir gruba ekle",
+    fullReport: "📋 Tam rapor",
+    groupHello:
+      "👋 Merhaba! Buraya bir <b>Solana token adresi</b> veya pump.fun / DexScreener linki atın, kısa bir risk kontrolüyle cevap vereyim.\n\n" +
+      "Normal mesajlara cevap vermiyorsam /check &lt;adres&gt; yazın ya da linkleri görebilmem için beni yönetici yapın.\n" +
+      "/new en yeni Solana tokenlarını kontrol eder · /lang English / Türkçe\n\n" +
+      "<i>Data by CoinGecko API. Yatırım tavsiyesi değildir.</i>",
   },
 };
+
+const isGroup = (ctx: Context) => ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
+
+// In groups the same token often gets posted many times; answer it once per chat in this window.
+const GROUP_REPEAT_MS = 10 * 60_000;
+const recentInGroup = new Map<string, number>();
+export function seenRecently(chatId: number, mint: string, now = Date.now()): boolean {
+  const key = `${chatId}:${mint}`;
+  const last = recentInGroup.get(key);
+  if (last !== undefined && now - last < GROUP_REPEAT_MS) return true;
+  recentInGroup.set(key, now);
+  if (recentInGroup.size > 2000) {
+    for (const [k, t] of recentInGroup) if (now - t >= GROUP_REPEAT_MS) recentInGroup.delete(k);
+  }
+  return false;
+}
 
 /** Link that opens the bot and checks this token right away (t.me/<bot>?start=<mint>). */
 export function deepLink(mint: string) {
@@ -183,6 +214,26 @@ export function createBot({ token, watches, langs, watchIntervalMin, botInfo, st
     }
   }
 
+  /** Short reply for group chats, sent as a reply to the message that had the address. */
+  async function quickCheck(ctx: Context, mint: string) {
+    const lang = langOf(ctx);
+    const t = TEXT[lang];
+    const chatId = ctx.chat!.id;
+    try {
+      const report = await buildReport(mint, {});
+      await ctx.reply(formatCompact(report, lang), {
+        parse_mode: "HTML",
+        link_preview_options: { is_disabled: true },
+        reply_parameters: ctx.message ? { message_id: ctx.message.message_id, allow_sending_without_reply: true } : undefined,
+        reply_markup: new InlineKeyboard().url(t.fullReport, deepLink(mint)).text(t.watch, `w:${mint}`),
+      });
+      await stats?.record(chatId, "check");
+    } catch (e) {
+      // Stay quiet in groups when a pasted address isn't a known token.
+      if (!(e instanceof TokenNotFoundError)) console.error(e);
+    }
+  }
+
   async function startWatch(ctx: Context, mint: string) {
     const lang = langOf(ctx);
     const t = TEXT[lang];
@@ -212,8 +263,13 @@ export function createBot({ token, watches, langs, watchIntervalMin, botInfo, st
   bot.command("start", async (ctx) => {
     // Shared links open the bot as /start <mint>: check that token straight away.
     const mint = extractMint(ctx.match ?? "");
-    if (mint && !isQuoteMint(mint)) return check(ctx, mint, false);
-    await ctx.reply(TEXT[langOf(ctx)].start, { parse_mode: "HTML" });
+    if (mint && !isQuoteMint(mint)) return isGroup(ctx) ? quickCheck(ctx, mint) : check(ctx, mint, false);
+    const t = TEXT[langOf(ctx)];
+    if (isGroup(ctx)) return ctx.reply(t.groupHello, { parse_mode: "HTML" });
+    await ctx.reply(t.start, {
+      parse_mode: "HTML",
+      reply_markup: new InlineKeyboard().url(t.addToGroup, `https://t.me/${config.botUsername}?startgroup=true`),
+    });
     await stats?.record(ctx.chat.id, "start");
   });
   bot.command("help", (ctx) => ctx.reply(TEXT[langOf(ctx)].help, { parse_mode: "HTML" }));
@@ -221,6 +277,22 @@ export function createBot({ token, watches, langs, watchIntervalMin, botInfo, st
     const next: Lang = langOf(ctx) === "tr" ? "en" : "tr";
     await langs.set(ctx.chat.id, next);
     return ctx.reply(TEXT[next].langSet);
+  });
+
+  bot.command("check", async (ctx) => {
+    const t = TEXT[langOf(ctx)];
+    const mint = extractMint(ctx.match ?? "");
+    if (!mint) return ctx.reply(t.noAddress);
+    if (isQuoteMint(mint)) return ctx.reply(t.quote);
+    return isGroup(ctx) ? quickCheck(ctx, mint) : check(ctx, mint, false);
+  });
+
+  // Added to a group: say how to use the bot there.
+  bot.on("my_chat_member", async (ctx) => {
+    const was = ctx.myChatMember.old_chat_member.status;
+    const now = ctx.myChatMember.new_chat_member.status;
+    const joined = (was === "left" || was === "kicked") && (now === "member" || now === "administrator");
+    if (joined && isGroup(ctx)) await ctx.reply(TEXT[langOf(ctx)].groupHello, { parse_mode: "HTML" }).catch(() => {});
   });
 
   bot.command("watch", async (ctx) => {
@@ -293,6 +365,12 @@ export function createBot({ token, watches, langs, watchIntervalMin, botInfo, st
 
   bot.on("message:text", async (ctx) => {
     const mint = extractMint(ctx.message.text);
+    if (isGroup(ctx)) {
+      // Groups: only answer messages that contain a token, and each token once per window.
+      if (!mint || isQuoteMint(mint) || ctx.message.text.startsWith("/")) return;
+      if (seenRecently(ctx.chat.id, mint)) return;
+      return quickCheck(ctx, mint);
+    }
     const t = TEXT[langOf(ctx)];
     if (!mint) return ctx.reply(t.noAddress);
     if (isQuoteMint(mint)) return ctx.reply(t.quote);

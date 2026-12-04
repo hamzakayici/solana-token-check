@@ -157,6 +157,30 @@ export function formatReport(r: TokenReport, lang: Lang): string {
   return lines.join("\n");
 }
 
+const SHORT = {
+  en: { more: (n: number) => `+${n} more in the full report`, none: "No red flags in the data we checked." },
+  tr: { more: (n: number) => `Tam raporda ${n} madde daha var`, none: "Kontrol ettiğimiz verilerde tehlike işareti yok." },
+};
+
+/** Short version for group chats: verdict, two numbers and the top two risks. */
+export function formatCompact(r: TokenReport, lang: Lang): string {
+  const { risk } = r;
+  const fx = risk.facts;
+  const bad = risk.findings.filter((f) => f.severity !== "good");
+  const lines = [`<b>${esc(r.symbol.toUpperCase())}</b> · <b>${VERDICT[lang][risk.verdict]}</b> · ${risk.score}/100`];
+  const facts = [`💧 ${usd(fx.liquidityUsd)}`];
+  if (fx.oldestPoolAgeHours !== null) facts.push(`⏱ ${age(fx.oldestPoolAgeHours, lang)}`);
+  lines.push(facts.join(" · "));
+  if (bad.length) {
+    for (const f of bad.slice(0, 2)) lines.push(`${ICON[f.severity]} ${T[lang][f.id](f.params, lang)}`);
+    if (bad.length > 2) lines.push(`<i>${SHORT[lang].more(bad.length - 2)}</i>`);
+  } else {
+    lines.push(SHORT[lang].none);
+  }
+  lines.push(`<i>${L[lang].attribution}</i>`);
+  return lines.join("\n");
+}
+
 const ALERT = {
   en: {
     title: "🚨 <b>RUG WATCH ALERT</b>",

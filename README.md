@@ -15,6 +15,7 @@ Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-ta
 - **Instant risk report.** Paste an address or link, get a verdict, a score and plain-language reasons.
 - **🆕 /new.** Checks the newest Solana tokens straight from CoinGecko's new pools feed and ranks them by risk, so you see the traps before they trend.
 - **👁 Rug watch.** Tap *Watch* under any report. The bot re-checks the token every few minutes for 7 days and messages you the moment liquidity is pulled, the verdict gets worse or a new critical power (mint, freeze, permanent delegate) appears.
+- **👥 Groups.** Add the bot to a Telegram group: when someone posts a token address or link, it replies with a short risk check (each token once per 10 minutes). `/check <address>` works too.
 - **📣 Share.** Every report has a Share button. The link opens the bot and checks that token straight away.
 - **English and Turkish.** Picks the language from your Telegram settings, `/lang` switches it.
 
