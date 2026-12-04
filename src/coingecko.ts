@@ -94,7 +94,7 @@ export class CoinGeckoClient {
   constructor(
     plan: CoinGeckoPlan = config.coingeckoPlan,
     apiKey: string = config.coingeckoKey,
-    private fetchImpl: typeof fetch = fetch,
+    private fetchImpl: typeof fetch = (input, init) => fetch(input, init),
   ) {
     this.base = BASES[plan];
     if (plan === "pro") this.headers["x-cg-pro-api-key"] = apiKey;
